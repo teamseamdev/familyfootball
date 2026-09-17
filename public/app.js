@@ -7,6 +7,7 @@ function points(value) { return Number.isInteger(value) ? value : Number(value |
 function localDate(value, options = {}) { return new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', ...options }).format(new Date(value)); }
 function submittedKey(week) { return `family-pool-submitted-${week.season}-${week.week}`; }
 function playerColor(name, players = []) { const index = players.findIndex(player => player.toLowerCase() === name.toLowerCase()); return colors[(index < 0 ? 0 : index) % colors.length]; }
+function teamLogo(team) { return `https://a.espncdn.com/i/teamlogos/nfl/500/${String(team).toLowerCase()}.png`; }
 
 async function load({ preserveRecordWeek = false } = {}) {
   const selectedRecordWeek = preserveRecordWeek ? $('#records-week')?.value : '';
@@ -128,7 +129,7 @@ function renderGames(games, submissions, players) {
     const homePossession = game.status === 'live' && game.possessionTeam === game.home ? '<i class="possession-arrow home" title="Possession" aria-label="Has possession">▶</i>' : '';
     const marker = entry => `<span class="pick-avatar" style="--avatar:${playerColor(entry.name, players)}" title="${entry.name}" aria-label="${entry.name}">${entry.name.slice(0, 1)}</span>`;
     const pickDisplay = game.picksRevealed ? `<div class="team-picks"><div>${awayPicks.map(marker).join('')}</div><div>${homePicks.map(marker).join('')}</div></div>` : `<div class="picks-hidden">Selections hidden until all ${players.length} entries are in or this game kicks off.</div>`;
-    return `<article class="game-card"><div class="game-top"><span>${game.status}</span><small>${game.broadcast || 'TV TBD'}</small></div><div class="teams"><div><strong>${game.away}${awayPossession}${awayArrow}</strong><span>${awayChoice.label}</span>${awayTimeouts}</div>${result}<div class="home"><strong>${homeArrow}${homePossession}${game.home}</strong><span>${homeChoice.label}</span>${homeTimeouts}</div></div>${pickDisplay}</article>`;
+    return `<article class="game-card"><div class="game-top"><span>${game.status}</span><small>${game.broadcast || 'TV TBD'}</small></div><div class="teams"><div><div class="team-identity"><img class="team-logo" src="${teamLogo(game.away)}" alt="${game.away} logo" loading="lazy"><strong>${game.away}${awayPossession}${awayArrow}</strong></div><span>${awayChoice.label}</span>${awayTimeouts}</div>${result}<div class="home"><div class="team-identity"><strong>${homeArrow}${homePossession}${game.home}</strong><img class="team-logo" src="${teamLogo(game.home)}" alt="${game.home} logo" loading="lazy"></div><span>${homeChoice.label}</span>${homeTimeouts}</div></div>${pickDisplay}</article>`;
   }).join('');
 }
 

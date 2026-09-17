@@ -7,6 +7,7 @@ const message = document.querySelector('#form-message');
 let loadedWeek;
 
 function when(value) { return new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value)); }
+function teamLogo(team) { return `https://a.espncdn.com/i/teamlogos/nfl/500/${String(team).toLowerCase()}.png`; }
 
 async function load({ preserveChoices = false } = {}) {
   const saved = preserveChoices ? new FormData(form) : null;
@@ -20,7 +21,7 @@ async function load({ preserveChoices = false } = {}) {
   const submitted = new Set(week.submittedPlayers || []);
   document.querySelector('#player-name').innerHTML = `<option value="">Choose your name</option>${week.players.map(name => `<option value="${name}" ${submitted.has(name) ? 'disabled' : ''}>${name}${submitted.has(name) ? ' — already submitted' : ''}</option>`).join('')}`;
   const available = week.games.filter(game => game.pickable);
-  gameContainer.innerHTML = available.length ? available.map((game, index) => `<fieldset class="pick-game"><legend><span>${String(index + 1).padStart(2, '0')}</span><strong>${game.away} @ ${game.home}</strong><small>${when(game.kickoff)}</small></legend><div class="choice-grid">${game.choices.map(choice => `<label class="pick-choice"><input type="radio" name="${game.id}" value="${choice.team}" required><span><b>${choice.team}</b><small>${choice.label.replace(choice.team, '').trim()}</small></span></label>`).join('')}</div></fieldset>`).join('') : '<p class="error-message">All games for this week have started. Picks are closed.</p>';
+  gameContainer.innerHTML = available.length ? available.map((game, index) => `<fieldset class="pick-game"><legend><span>${String(index + 1).padStart(2, '0')}</span><strong>${game.away} @ ${game.home}</strong><small>${when(game.kickoff)}</small></legend><div class="choice-grid">${game.choices.map(choice => `<label class="pick-choice"><input type="radio" name="${game.id}" value="${choice.team}" required><span><img class="pick-team-logo" src="${teamLogo(choice.team)}" alt="${choice.team} logo" loading="lazy"><span class="pick-choice-copy"><b>${choice.team}</b><small>${choice.label.replace(choice.team, '').trim()}</small></span></span></label>`).join('')}</div></fieldset>`).join('') : '<p class="error-message">All games for this week have started. Picks are closed.</p>';
   form.dataset.games = JSON.stringify(available.map(game => game.id));
   if (!available.length) form.querySelector('button').disabled = true;
   if (saved) {
