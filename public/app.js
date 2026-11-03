@@ -2,6 +2,9 @@ import { enablePullToRefresh, startAutoRefresh } from './refresh.js';
 
 const $ = selector => document.querySelector(selector);
 const colors = ['#7FE0B7', '#FFB35B', '#6EC7FF', '#E88CFF', '#FFE16B', '#FF7D86'];
+let currentWeekSnapshot;
+let selectedPicksWeekSnapshot;
+let currentPickLinkAvailable = false;
 
 function points(value) { return Number.isInteger(value) ? value : Number(value || 0).toFixed(1); }
 function localDate(value, options = {}) { return new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', ...options }).format(new Date(value)); }
@@ -9,13 +12,22 @@ function submittedKey(week) { return `family-pool-submitted-${week.season}-${wee
 function playerColor(name, players = []) { const index = players.findIndex(player => player.toLowerCase() === name.toLowerCase()); return colors[(index < 0 ? 0 : index) % colors.length]; }
 function teamLogo(team) { return `https://a.espncdn.com/i/teamlogos/nfl/500/${String(team).toLowerCase()}.png`; }
 
-async function load({ preserveRecordWeek = false } = {}) {
+async function load({ preserveRecordWeek = false, preservePicksWeek = false } = {}) {
   const selectedRecordWeek = preserveRecordWeek ? $('#records-week')?.value : '';
+  const selectedPicksWeek = preservePicksWeek ? $('#picks-week')?.value : '';
   const [weekResponse, standingsResponse] = await Promise.all([fetch('/api/week'), fetch('/api/standings')]);
   if (!weekResponse.ok || !standingsResponse.ok) throw new Error('Dashboard data could not be loaded.');
   const week = await weekResponse.json();
   const season = await standingsResponse.json();
+  currentWeekSnapshot = week;
+  let picksWeek = week;
+  if (selectedPicksWeek && Number(selectedPicksWeek) !== Number(week.week)) {
+    const picksResponse = await fetch(`/api/week?week=${encodeURIComponent(selectedPicksWeek)}`);
+    if (picksResponse.ok) picksWeek = await picksResponse.json();
+  }
   render(week, season);
+  populatePicksWeekSelector(season.weeks, picksWeek.week);
+  renderPicksWeek(picksWeek);
   const recordWeek = selectedRecordWeek || String(week.week);
   populateWeekSelector(season.weeks, recordWeek);
   if (Number(recordWeek) === Number(week.week)) renderWeekRecords(week);
@@ -38,7 +50,6 @@ function render(week, season) {
   $('#summary-week').textContent = `Week ${season.activeWeek}`;
   $('#week-status').textContent = week.formStatus;
   $('#week-pill').textContent = `Through Week ${season.activeWeek}`;
-  $('#week-heading').textContent = `Week ${week.week} matchups`;
   const mockForm = $('#mock-form');
   const mockFinish = $('#mock-finish');
   const mockNext = $('#mock-next');
@@ -52,7 +63,8 @@ function render(week, season) {
   const submittedHere = localStorage.getItem(submittedKey(week));
   const formOpen = week.acceptingSubmissions && week.shareUrl;
   pickLink.href = week.shareUrl || '#';
-  pickLink.hidden = !formOpen || Boolean(submittedHere);
+  currentPickLinkAvailable = Boolean(formOpen && !submittedHere);
+  pickLink.hidden = !currentPickLinkAvailable;
   if (mockForm) mockForm.hidden = !formOpen || Boolean(submittedHere);
 
   const leader = season.standings[0];
@@ -71,8 +83,14 @@ function render(week, season) {
   $('#leaderboard').classList.remove('skeleton');
   $('#leaderboard').innerHTML = season.standings.map((row, index) => `<div class="leader-row ${index === 0 ? 'first' : ''}"><span class="rank">${row.rank}</span><span class="avatar" style="--avatar:${playerColor(row.name, week.players)}">${row.name.slice(0, 1)}</span><span class="player-name">${row.name}<small>${row.weeksPlayed} weeks played</small></span><span class="week-score">+${points(row.current)}<small>this week</small></span><strong>${points(row.total)}<small>PTS</small></strong></div>`).join('');
   renderTrend(season.standings, week.players);
+}
+
+function renderPicksWeek(week) {
+  selectedPicksWeekSnapshot = week;
+  $('#week-heading').textContent = `Week ${week.week} matchups`;
   renderSubmissionStatus(week);
   renderGames(week.games, week.submissions, week.players);
+  syncSummaryForSection();
 }
 
 function nextKickoff(games) {
@@ -102,13 +120,14 @@ function renderTrend(rows, players) {
 function renderSubmissionStatus(week) {
   const pending = week.pendingPlayers || [];
   const target = $('#submission-status');
+  const historical = currentWeekSnapshot && Number(week.week) !== Number(currentWeekSnapshot.week);
   if (!pending.length) {
-    target.innerHTML = `<strong>Everyone is in</strong><span>All ${week.players.length} weekly submissions have been received.</span>`;
+    target.innerHTML = `<strong>${historical ? 'Week complete' : 'Everyone is in'}</strong><span>All ${week.players.length} weekly submissions have been received.</span>`;
     target.classList.add('complete');
     return;
   }
   target.classList.remove('complete');
-  target.innerHTML = `<strong>Still waiting on</strong><span>${pending.map(name => `<i style="--avatar:${playerColor(name, week.players)}">${name.slice(0, 1)}</i>${name}`).join('')}</span>`;
+  target.innerHTML = `<strong>${historical ? 'No entry from' : 'Still waiting on'}</strong><span>${pending.map(name => `<i style="--avatar:${playerColor(name, week.players)}">${name.slice(0, 1)}</i>${name}`).join('')}</span>`;
 }
 
 function renderGames(games, submissions, players) {
@@ -127,7 +146,11 @@ function renderGames(games, submissions, players) {
     const homeTimeouts = game.status === 'live' && game.homeTimeouts != null ? `<small class="timeouts">TO ${'●'.repeat(game.homeTimeouts)}${'○'.repeat(Math.max(0, 3 - game.homeTimeouts))}</small>` : '';
     const awayPossession = game.status === 'live' && game.possessionTeam === game.away ? '<i class="possession-arrow away" title="Possession" aria-label="Has possession">◀</i>' : '';
     const homePossession = game.status === 'live' && game.possessionTeam === game.home ? '<i class="possession-arrow home" title="Possession" aria-label="Has possession">▶</i>' : '';
-    const marker = entry => `<span class="pick-avatar" style="--avatar:${playerColor(entry.name, players)}" title="${entry.name}" aria-label="${entry.name}">${entry.name.slice(0, 1)}</span>`;
+    const marker = entry => {
+      const result = entry.grades?.[game.id]?.result || 'pending';
+      const resultLabel = { win: 'Win', loss: 'Loss', push: 'Push', pending: 'Pending' }[result] || result;
+      return `<span class="pick-avatar result-${result}" style="--avatar:${playerColor(entry.name, players)}" title="${entry.name} • ${resultLabel}" aria-label="${entry.name}, ${resultLabel}">${entry.name.slice(0, 1)}</span>`;
+    };
     const pickDisplay = game.picksRevealed ? `<div class="team-picks"><div>${awayPicks.map(marker).join('')}</div><div>${homePicks.map(marker).join('')}</div></div>` : `<div class="picks-hidden">Selections hidden until all ${players.length} entries are in or this game kicks off.</div>`;
     return `<article class="game-card"><div class="game-top"><span>${game.status}</span><small>${game.broadcast || 'TV TBD'}</small></div><div class="teams"><div><div class="team-identity"><img class="team-logo" src="${teamLogo(game.away)}" alt="${game.away} logo" loading="lazy"><strong>${game.away}${awayPossession}${awayArrow}</strong></div><span>${awayChoice.label}</span>${awayTimeouts}</div>${result}<div class="home"><div class="team-identity"><strong>${homeArrow}${homePossession}${game.home}</strong><img class="team-logo" src="${teamLogo(game.home)}" alt="${game.home} logo" loading="lazy"></div><span>${homeChoice.label}</span>${homeTimeouts}</div></div>${pickDisplay}</article>`;
   }).join('');
@@ -136,6 +159,21 @@ function renderGames(games, submissions, players) {
 function populateWeekSelector(weeks, selectedWeek) {
   const selector = $('#records-week');
   selector.innerHTML = weeks.map(item => `<option value="${item.week}" ${Number(item.week) === Number(selectedWeek) ? 'selected' : ''}>Week ${item.week} • ${item.status}</option>`).join('');
+}
+
+function populatePicksWeekSelector(weeks, selectedWeek) {
+  const selector = $('#picks-week');
+  selector.innerHTML = [...weeks].sort((a, b) => b.week - a.week).map(item => `<option value="${item.week}" ${Number(item.week) === Number(selectedWeek) ? 'selected' : ''}>Week ${item.week}</option>`).join('');
+}
+
+function syncSummaryForSection() {
+  const section = document.querySelector('.nav-link.active')?.dataset.section;
+  const showingPicks = section === 'week';
+  $('#summary-week').hidden = showingPicks;
+  $('#picks-week-control').hidden = !showingPicks;
+  const shownWeek = showingPicks ? selectedPicksWeekSnapshot : currentWeekSnapshot;
+  if (shownWeek) $('#week-status').textContent = shownWeek.formStatus;
+  $('#top-pick-link').hidden = !currentPickLinkAvailable || (showingPicks && Number(shownWeek?.week) !== Number(currentWeekSnapshot?.week));
 }
 
 function renderWeekRecords(week) {
@@ -169,6 +207,23 @@ $('#records-week').addEventListener('change', async event => {
   renderWeekRecords(await response.json());
 });
 
+$('#picks-week').addEventListener('change', async event => {
+  const selected = event.target.value;
+  event.target.disabled = true;
+  try {
+    if (Number(selected) === Number(currentWeekSnapshot?.week)) renderPicksWeek(currentWeekSnapshot);
+    else {
+      const response = await fetch(`/api/week?week=${encodeURIComponent(selected)}`);
+      if (!response.ok) throw new Error(`Week ${selected} could not be loaded.`);
+      renderPicksWeek(await response.json());
+    }
+  } catch {
+    event.target.value = String(selectedPicksWeekSnapshot?.week || currentWeekSnapshot?.week || '');
+  } finally {
+    event.target.disabled = false;
+  }
+});
+
 async function simulationAction(path, workingMessage) {
   const message = $('#simulation-message');
   message.className = 'simulation-message';
@@ -193,6 +248,7 @@ document.querySelectorAll('.nav-link').forEach(button => button.addEventListener
   document.querySelectorAll('.nav-link,.dashboard-section').forEach(item => item.classList.remove('active'));
   button.classList.add('active');
   document.getElementById(button.dataset.section).classList.add('active');
+  syncSummaryForSection();
 }));
 
 if (location.pathname.replace(/\/$/, '') === '/setup') {
@@ -201,7 +257,7 @@ if (location.pathname.replace(/\/$/, '') === '/setup') {
   document.title = 'Family Pool Setup';
 }
 
-const refreshDashboard = () => load({ preserveRecordWeek: true });
+const refreshDashboard = () => load({ preserveRecordWeek: true, preservePicksWeek: true });
 enablePullToRefresh(refreshDashboard);
 startAutoRefresh(refreshDashboard);
 load().catch(error => { document.body.innerHTML = `<main class="error-card"><h1>Dashboard unavailable</h1><p>${error.message}</p></main>`; });
