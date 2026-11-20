@@ -82,7 +82,20 @@ function render(week, season) {
 
   $('#leaderboard').classList.remove('skeleton');
   $('#leaderboard').innerHTML = season.standings.map((row, index) => `<div class="leader-row ${index === 0 ? 'first' : ''}"><span class="rank">${row.rank}</span><span class="avatar" style="--avatar:${playerColor(row.name, week.players)}">${row.name.slice(0, 1)}</span><span class="player-name">${row.name}<small>${row.weeksPlayed} weeks played</small></span><span class="week-score">+${points(row.current)}<small>this week</small></span><strong>${points(row.total)}<small>PTS</small></strong></div>`).join('');
+  renderPointLaughLeader(season.pointAndLaughTotals || {}, week.players);
   renderTrend(season.standings, week.players);
+}
+
+function renderPointLaughLeader(totals, players) {
+  const rows = players.map(name => ({ name, total: Number(totals[name] || 0) }));
+  const high = Math.max(...rows.map(row => row.total), 0);
+  const leaders = rows.filter(row => row.total === high);
+  const target = $('#point-laugh-leader');
+  if (!high) {
+    target.innerHTML = '<strong>No one yet</strong><span>The first successful lone-wolf pick takes the lead.</span>';
+    return;
+  }
+  target.innerHTML = `<div class="point-laugh-people">${leaders.map(row => `<span><i class="avatar" style="--avatar:${playerColor(row.name, players)}">${row.name.slice(0, 1)}</i><b>${row.name}</b></span>`).join('')}</div><strong>${high}<small>P&amp;L${high === 1 ? '' : 's'}${leaders.length > 1 ? ' • Tied' : ''}</small></strong>`;
 }
 
 function renderPicksWeek(week) {
@@ -195,10 +208,11 @@ function renderWeekRecords(week) {
       return `<td class="grade-${grade.result}" title="${entry.picks[game.id]}: ${grade.result}"><span>${entry.picks[game.id]}</span><b>${symbol}</b>${score}</td>`;
     }).join('');
     const overall = showOverall ? `<td class="grade-total overall-total"><strong>${points(week.overallTotals?.[name] || 0)}</strong></td>` : '';
-    return `<tr><th>${name}</th>${overall}<td class="grade-total"><strong>${entry ? points(entry.points) : '—'}</strong></td>${cells}</tr>`;
+    const pointAndLaughs = Number(week.pointAndLaughTotals?.[name] || 0);
+    return `<tr><th>${name}</th>${overall}<td class="grade-total"><strong>${entry ? points(entry.points) : '—'}</strong></td><td class="grade-total point-laugh-total"><strong>${pointAndLaughs}</strong></td>${cells}</tr>`;
   }).join('');
   const overallHeading = showOverall ? '<th>Overall wins</th>' : '';
-  target.innerHTML = `<table><thead><tr><th>Player</th>${overallHeading}<th>Weekly wins</th>${headings}</tr></thead><tbody>${rows}</tbody></table>`;
+  target.innerHTML = `<table><thead><tr><th>Player</th>${overallHeading}<th>Weekly wins</th><th>P&amp;Ls</th>${headings}</tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 $('#records-week').addEventListener('change', async event => {

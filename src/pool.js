@@ -125,6 +125,33 @@ export function overallTotalsThroughWeek(state, throughWeek, config = {}) {
   return totals;
 }
 
+export function pointAndLaughsForWeek(week, players = []) {
+  const totals = Object.fromEntries(players.map(name => [name, 0]));
+  if (players.length < 3) return totals;
+  const submissions = new Map((week.submissions || []).map(entry => [entry.name.toLowerCase(), entry]));
+  for (const game of week.games || []) {
+    if (game.status !== 'final') continue;
+    const picks = players.map(name => ({ name, team: submissions.get(name.toLowerCase())?.picks?.[game.id] }));
+    if (picks.some(pick => pick.team !== game.away && pick.team !== game.home)) continue;
+    const awayPicks = picks.filter(pick => pick.team === game.away);
+    const homePicks = picks.filter(pick => pick.team === game.home);
+    const lonePick = awayPicks.length === 1 ? awayPicks[0] : homePicks.length === 1 ? homePicks[0] : null;
+    if (lonePick && gradePick(game, lonePick.team).result === 'win') totals[lonePick.name] += 1;
+  }
+  return totals;
+}
+
+export function pointAndLaughTotalsThroughWeek(state, throughWeek = state.activeWeek) {
+  const players = state.players || [];
+  const totals = Object.fromEntries(players.map(name => [name, 0]));
+  const weeks = Object.values(state.weeks || {}).filter(week => Number(week.week) <= Number(throughWeek));
+  for (const week of weeks) {
+    const weekly = pointAndLaughsForWeek(week, players);
+    for (const name of players) totals[name] += Number(weekly[name] || 0);
+  }
+  return totals;
+}
+
 export function picksAreRevealed(week, players = [], now = new Date()) {
   return Boolean(week.games?.length) && week.games.every(game => gamePicksAreRevealed(game, week, players, now));
 }

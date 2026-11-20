@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { formStatusLabel, gameAtsOutcome, gameChoices, gamePicksAreRevealed, gradePick, picksAreRevealed, standings } from '../src/pool.js';
+import { formStatusLabel, gameAtsOutcome, gameChoices, gamePicksAreRevealed, gradePick, picksAreRevealed, pointAndLaughsForWeek, pointAndLaughTotalsThroughWeek, standings } from '../src/pool.js';
 import { publishTime } from '../src/timing.js';
 import { createPoolServer } from '../src/server.js';
 import { JsonStore } from '../src/store.js';
@@ -58,6 +58,33 @@ test('ATS grading covers wins, losses, pushes, and tied games', () => {
   assert.deepEqual(gameAtsOutcome(push), { result: 'push', team: null });
   const tiedPickEm = { ...favoriteCovers, homeSpread: 0, awayScore: 17, homeScore: 17 };
   assert.deepEqual(gradePick(tiedPickEm, 'BUF'), { result: 'push', points: 0 });
+});
+
+test('point and laughs require a winning lone pick from a complete five-player field', () => {
+  const players = ['A', 'B', 'C', 'D', 'E'];
+  const games = [
+    { id: 'lone-win', away: 'TB', home: 'CLE', homeSpread: 0, awayScore: 17, homeScore: 24, status: 'final' },
+    { id: 'lone-loss', away: 'TB', home: 'CLE', homeSpread: 0, awayScore: 17, homeScore: 24, status: 'final' },
+    { id: 'push', away: 'TB', home: 'CLE', homeSpread: 0, awayScore: 20, homeScore: 20, status: 'final' },
+    { id: 'missing', away: 'TB', home: 'CLE', homeSpread: 0, awayScore: 17, homeScore: 24, status: 'final' }
+  ];
+  const submissions = players.map(name => ({ name, picks: {
+    'lone-win': name === 'A' ? 'CLE' : 'TB',
+    'lone-loss': name === 'A' ? 'TB' : 'CLE',
+    push: name === 'A' ? 'TB' : 'CLE',
+    ...(name === 'E' ? {} : { missing: name === 'A' ? 'CLE' : 'TB' })
+  } }));
+  const weekOne = { week: 1, games, submissions };
+  assert.deepEqual(pointAndLaughsForWeek(weekOne, players), { A: 1, B: 0, C: 0, D: 0, E: 0 });
+
+  const weekTwo = {
+    week: 2,
+    games: [{ id: 'b-wins', away: 'DEN', home: 'BUF', homeSpread: 0, awayScore: 27, homeScore: 20, status: 'final' }],
+    submissions: players.map(name => ({ name, picks: { 'b-wins': name === 'B' ? 'DEN' : 'BUF' } }))
+  };
+  const state = { activeWeek: 2, players, weeks: { 1: weekOne, 2: weekTwo } };
+  assert.deepEqual(pointAndLaughTotalsThroughWeek(state, 1), { A: 1, B: 0, C: 0, D: 0, E: 0 });
+  assert.deepEqual(pointAndLaughTotalsThroughWeek(state, 2), { A: 1, B: 1, C: 0, D: 0, E: 0 });
 });
 
 test('picks reveal independently when everyone picks a game or that game starts', () => {

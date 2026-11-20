@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config.js';
 import { JsonStore, audit } from './store.js';
-import { chronological, formStatusLabel, gameHasStarted, gamePicksAreRevealed, overallTotalsThroughWeek, pickableGames, picksAreRevealed, standings, validatePicks, weekSnapshot } from './pool.js';
+import { chronological, formStatusLabel, gameHasStarted, gamePicksAreRevealed, overallTotalsThroughWeek, pickableGames, picksAreRevealed, pointAndLaughTotalsThroughWeek, standings, validatePicks, weekSnapshot } from './pool.js';
 import { ingestWeek } from './providers.js';
 import { publishWeek, schedulerTick, startScheduler } from './scheduler.js';
 import { timingSummary } from './timing.js';
@@ -197,12 +197,12 @@ export function createPoolServer(overrides = {}) {
         const pendingPlayers = players.filter(name => !submittedNames.has(name.toLowerCase()));
         const acceptingSubmissions = Boolean(week.publishedAt) && pickableGames(week, now).length > 0 && players.some(name => !submittedNames.has(name.toLowerCase()));
         const formStatus = formStatusLabel(week, { picksRevealed, acceptingSubmissions });
-        return json(response, 200, { ...snapshot, players, pendingPlayers, picksRevealed, acceptingSubmissions, formStatus, canSimulate: (week.submissions || []).length > 0, overallTotals: overallTotalsThroughWeek(state, number, config), timing: timingSummary(week, config), shareUrl, storageMode: config.storageProvider, poolMode: state.mode || 'live' });
+        return json(response, 200, { ...snapshot, players, pendingPlayers, picksRevealed, acceptingSubmissions, formStatus, canSimulate: (week.submissions || []).length > 0, overallTotals: overallTotalsThroughWeek(state, number, config), pointAndLaughTotals: pointAndLaughTotalsThroughWeek(state, number), timing: timingSummary(week, config), shareUrl, storageMode: config.storageProvider, poolMode: state.mode || 'live' });
       }
       if (request.method === 'GET' && route === '/api/standings') {
         const state = await store.read();
         const weeks = Object.values(state.weeks || {}).map(week => ({ week: Number(week.week), label: week.label || `Week ${week.week}`, status: week.status })).sort((a, b) => a.week - b.week);
-        return json(response, 200, { season: state.activeSeason, activeWeek: state.activeWeek, weeks, standings: standings(state, config) });
+        return json(response, 200, { season: state.activeSeason, activeWeek: state.activeWeek, weeks, standings: standings(state, config), pointAndLaughTotals: pointAndLaughTotalsThroughWeek(state, state.activeWeek) });
       }
 
       if (route.startsWith('/api/simulation/') && !config.simulationEnabled) return json(response, 404, { error: 'Test mode is disabled.' });
