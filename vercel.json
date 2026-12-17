@@ -7,7 +7,7 @@
     }
   },
   "crons": [
-    { "path": "/api/cron", "schedule": "0 12 * * *" }
+    { "path": "/api/cron", "schedule": "* * * * *" }
   ],
   "rewrites": [
     { "source": "/(.*)", "destination": "/api/index?__route=$1" }
